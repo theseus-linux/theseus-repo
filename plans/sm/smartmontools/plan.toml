@@ -1,0 +1,76 @@
+name = "smartmontools"
+version = "7.5"
+release = 1
+description = "Control and monitor S.M.A.R.T. enabled ATA, SCSI, and NVMe storage devices (smartctl, smartd)"
+license = "GPL-2.0-or-later"
+arch = "x86_64"
+url = "https://www.smartmontools.org/"
+
+link_deps = ['gcc:gcc-libs', 'gcc:libstdc++', 'glibc', 'libcap-ng', 'systemd']
+build_deps = ['pkgconf']
+
+[[sources]]
+type = "http"
+sha256 = "690b83ca331378da9ea0d9d61008c4b22dde391387b9bbad7f29387f2595f76e"
+url = "https://github.com/smartmontools/smartmontools/releases/download/RELEASE_7_5/smartmontools-${VERSION}.tar.gz"
+extract_to = "source"
+
+[options]
+ccache = true
+
+# Optional integrations are pinned explicitly to match the plan tree:
+#   - Install the packaged drivedb.h under /usr/share/smartmontools while
+#     pointing update-smart-drivedb at /var/lib/smartmontools so runtime
+#     database updates never mutate package-owned files.
+#   - Enable libcap-ng capability dropping and libsystemd Type=notify support
+#     for smartd, and disable legacy SysV init scripts and SELinux.
+[pipeline.configure]
+script = '''
+cd source/smartmontools-${VERSION}
+./configure \
+    --prefix=/usr \
+    --sbindir=/usr/bin \
+    --sysconfdir=/etc \
+    --localstatedir=/var \
+    --with-initscriptdir=no \
+    --with-drivedbinstdir=yes \
+    --with-savestates=yes \
+    --with-smartdscriptdir=/usr/share/smartmontools \
+    --with-smartdplugindir=/etc/smartd_warning.d \
+    --with-libcap-ng=yes \
+    --with-libsystemd=yes \
+    --with-systemdsystemunitdir=/usr/lib/systemd/system \
+    --with-systemdenvfile=/etc/default/smartmontools \
+    --with-nvme-devicescan=yes \
+    --with-selinux=no'''
+
+[pipeline.compile]
+script = '''
+cd source/smartmontools-${VERSION}
+make -j$(nproc)'''
+
+[pipeline.check]
+script = '''
+cd source/smartmontools-${VERSION}
+make check
+./smartctl --version | grep -q "smartmontools release ${VERSION}"
+./smartd --version | grep -q "smartmontools release ${VERSION}"'''
+
+[pipeline.staging]
+script = '''
+cd source/smartmontools-${VERSION}
+make DESTDIR=${STAGING_DIR} install'''
+
+[[output]]
+runtime_deps = ['gcc:gcc-libs', 'gcc:libstdc++', 'glibc', 'libcap-ng', 'systemd']
+backup = ["/etc/smartd.conf"]
+
+[output.hooks]
+# Ship smartd.service but leave daemon enablement to the user or folio layer.
+post_install = '''
+systemctl daemon-reload 2>/dev/null || true
+echo ":: Enable periodic S.M.A.R.T. monitoring with: systemctl enable --now smartd.service"
+'''
+post_upgrade = "systemctl daemon-reload 2>/dev/null || true"
+pre_remove = "systemctl disable --now smartd.service 2>/dev/null || true"
+post_remove = "systemctl daemon-reload 2>/dev/null || true"

@@ -1,0 +1,51 @@
+name = "typio-engine-compose"
+version = "0.3.4"
+release = 1
+description = "Pass-through Latin keyboard engine with compose input for the Typio input method framework"
+license = "MIT"
+arch = "x86_64"
+url = "https://github.com/typio-ime/typio-engine-compose"
+
+build_deps = ['rust-bin', 'git']
+link_deps = ['gcc:gcc-libs', 'glibc']
+
+[[sources]]
+type = "git"
+url = "https://github.com/typio-ime/typio-engine-compose.git"
+ref = "v${VERSION}"
+extract_to = "source"
+
+[pipeline.compile]
+isolation = "relaxed"
+env = { CARGO_HOME = '${WORKDIR}/.cargo', CARGO_TARGET_DIR = '${WORKDIR}/target', CARGO_NET_GIT_FETCH_WITH_CLI = 'true' }
+script = '''
+cd source
+cargo build --release --locked
+'''
+
+[pipeline.staging]
+script = '''
+: "${STAGING_DIR:?STAGING_DIR is required}"
+cd source
+
+install -Dm755 "${WORKDIR}/target/release/typio-engine-compose" \
+    "${STAGING_DIR}/usr/libexec/typio/engines/typio-engine-compose"
+install -Dm644 typio-engine-compose.toml \
+    "${STAGING_DIR}/usr/share/typio/engines/typio-engine-compose.toml"
+install -Dm644 data/icons/hicolor/symbolic/apps/*.svg \
+    -t "${STAGING_DIR}/usr/share/icons/hicolor/symbolic/apps/"
+install -Dm644 LICENSE \
+    "${STAGING_DIR}/usr/share/licenses/${NAME}/LICENSE"
+'''
+
+[[output]]
+name = "typio-engine-compose"
+runtime_deps = ['typio', 'gcc:gcc-libs', 'glibc']
+
+[output.hooks]
+post_install = '''
+gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
+'''
+post_upgrade = '''
+gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
+'''

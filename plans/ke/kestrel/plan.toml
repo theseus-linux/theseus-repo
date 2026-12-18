@@ -1,5 +1,5 @@
 name = "kestrel"
-version = "0.0.3"
+version = "0.0.5"
 release = 1
 description = "Control-plane orchestrator for Linux wireless networking"
 license = "LGPL-2.1-or-later"
@@ -18,7 +18,7 @@ link_deps = ['gcc:gcc-libs', 'glibc']
 [[sources]]
 type = "http"
 url = "https://github.com/ming2k/kestrel/archive/refs/tags/v${VERSION}.tar.gz"
-sha256 = "7c58d7e051a6d459d9243b409da16baae076af6219f77f31ccb026b9c65b0666"
+sha256 = "b8f3210a90223ef17d92c1607ac2ac64c44397da52a9e42b5edc5dca352f643d"
 extract_to = "source"
 
 [pipeline.compile]
@@ -46,8 +46,9 @@ cargo test --locked -p kestrel-model -p kestrel-machines -p kestrel-cli
 
 # Upstream's install target lays out the binaries, the hardened systemd unit,
 # tmpfiles snippet, D-Bus policy and activation file, polkit actions, the
-# example configuration, and the documentation tree. Every dependency was
-# fetched and built in `compile`, so keep the packaging stage offline.
+# example configuration, shell completions, and the documentation tree. Every
+# dependency was fetched and built in `compile`, so keep the packaging stage
+# offline.
 [pipeline.staging]
 env = { CARGO_HOME = '${WORKDIR}/.cargo', CARGO_TARGET_DIR = '${WORKDIR}/target', CARGO_NET_OFFLINE = 'true' }
 script = '''
@@ -61,6 +62,9 @@ test -f "${STAGING_DIR}/usr/lib/tmpfiles.d/kestrel.conf"
 test -f "${STAGING_DIR}/usr/share/dbus-1/system.d/com.hihusky.Kestrel.conf"
 test -f "${STAGING_DIR}/usr/share/dbus-1/system-services/com.hihusky.Kestrel.service"
 test -f "${STAGING_DIR}/usr/share/polkit-1/actions/com.hihusky.kestrel.policy"
+test -f "${STAGING_DIR}/usr/share/bash-completion/completions/kestrel"
+test -f "${STAGING_DIR}/usr/share/zsh/site-functions/_kestrel"
+test -f "${STAGING_DIR}/usr/share/fish/vendor_completions.d/kestrel.fish"
 test -f "${STAGING_DIR}/etc/kestrel/kestrel.toml.example"'''
 
 [[output]]

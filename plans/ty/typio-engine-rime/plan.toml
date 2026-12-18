@@ -1,5 +1,5 @@
 name = "typio-engine-rime"
-version = "0.3.4"
+version = "0.3.5"
 release = 1
 description = "Rime input engine for the Typio input method framework"
 license = "MIT"

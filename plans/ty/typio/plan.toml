@@ -1,5 +1,5 @@
 name = "typio"
-version = "0.6.12"
+version = "0.6.14"
 release = 1
 description = "Wayland-native input method host for the Typio framework"
 license = "MIT"
@@ -23,17 +23,17 @@ url = "https://github.com/typio-ime/typio.git"
 ref = "v${VERSION}"
 extract_to = "source"
 
-# Typio pins pre-1.0 Optics v0.0.101 and links it statically (`features = ["static"]`)
+# Typio pins pre-1.0 Optics v0.0.106 and links it statically (`features = ["static"]`)
 # so shipped binaries carry no runtime dependency on unstable Optics SONAMEs.
 [[sources]]
 type = "http"
-url = "https://github.com/ming2k/optics/archive/refs/tags/v0.0.101.tar.gz"
-sha256 = "f7ef1da03761475a8344ea302cfdd72ae1c5ff88efd0e702b698be77302094a5"
+url = "https://github.com/ming2k/optics/archive/refs/tags/v0.0.106.tar.gz"
+sha256 = "c01f2d17126dce94593527ecf55e11b2c2ba52b72d8f9ef2d16e698205f5991e"
 extract_to = "optics"
 
 [pipeline.configure]
 script = '''
-meson setup "${WORKDIR}/optics-build" "${WORKDIR}/optics/optics-0.0.101" \
+meson setup "${WORKDIR}/optics-build" "${WORKDIR}/optics/optics-0.0.106" \
     --buildtype=release \
     -Ddefault_library=static \
     -Dexamples=false \
@@ -48,7 +48,7 @@ meson compile -C "${WORKDIR}/optics-build"
 
 cd source
 OPTICS_STATIC=1 \
-OPTICS_SOURCE_DIR="${WORKDIR}/optics/optics-0.0.101" \
+OPTICS_SOURCE_DIR="${WORKDIR}/optics/optics-0.0.106" \
 OPTICS_BUILD_DIR="${WORKDIR}/optics-build" \
     cargo build --release --locked
 '''

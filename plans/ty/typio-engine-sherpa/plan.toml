@@ -1,5 +1,5 @@
 name = "typio-engine-sherpa"
-version = "0.5.2"
+version = "0.5.3"
 release = 1
 description = "Speech-to-text voice engine for the Typio input method framework, powered by sherpa-onnx"
 license = "MIT"

@@ -1,5 +1,5 @@
 name = "tessera"
-version = "0.0.114"
+version = "0.0.119"
 release = 1
 description = "Tessera Wayland compositor and desktop shell"
 license = "MIT"
@@ -20,26 +20,26 @@ link_deps = [
     'librsvg >= 2.48', 'cairo', 'glib',
     'libpng', 'libjpeg-turbo', 'libwebp',
     'wayland', 'libxkbcommon', 'libinput', 'seatd',
-    'systemd', 'linux-pam', 'vulkan-loader',
+    'systemd', 'linux-pam', 'vulkan-loader', 'pipewire',
     'gcc:gcc-libs', 'glibc',
 ]
 
 [[sources]]
 type = "http"
 url = "https://github.com/atrium-desktop/tessera/archive/refs/tags/v${VERSION}.tar.gz"
-sha256 = "d8535cbb96383bf6129d8f89419a27e11c606a87af3d4ec149fe1e04cd6715b7"
+sha256 = "4c7bb3ace5d01284ce2744fd518d8420ac5408d57ccf9b2596f07cdc3f22de8f"
 extract_to = "source"
 
 # Build pinned Optics statically in-forge to avoid pre-1.0 SONAME runtime coupling.
 [[sources]]
 type = "http"
-url = "https://github.com/ming2k/optics/archive/refs/tags/v0.0.106.tar.gz"
-sha256 = "c01f2d17126dce94593527ecf55e11b2c2ba52b72d8f9ef2d16e698205f5991e"
+url = "https://github.com/ming2k/optics/archive/refs/tags/v0.0.112.tar.gz"
+sha256 = "02a6161ee3648d3651c72a91b011d8f0c583afe0db8f91ffe83fc9c528f5019d"
 extract_to = "source"
 
 [pipeline.configure]
 script = '''
-meson setup "${WORKDIR}/optics-build" "${WORKDIR}/source/optics-0.0.106" \
+meson setup "${WORKDIR}/optics-build" "${WORKDIR}/source/optics-0.0.112" \
     --buildtype=release \
     -Ddefault_library=static \
     -Dexamples=false \
@@ -54,7 +54,7 @@ meson compile -C "${WORKDIR}/optics-build"
 
 cd source/tessera-${VERSION}
 OPTICS_STATIC=1 \
-OPTICS_SOURCE_DIR="${WORKDIR}/source/optics-0.0.106" \
+OPTICS_SOURCE_DIR="${WORKDIR}/source/optics-0.0.112" \
 OPTICS_BUILD_DIR="${WORKDIR}/optics-build" \
     cargo build --locked --release \
         -p tessera \
@@ -64,30 +64,17 @@ OPTICS_BUILD_DIR="${WORKDIR}/optics-build" \
         -p tessera-shell-client \
         -p tessera-mcp \
         -p tessera-network-system \
-        -p tessera-cast
+        -p tessera-cast \
+        -p xtask
 '''
 
 [pipeline.staging]
 script = '''
-cd source/tessera-${VERSION}
-
-for b in \
-    tessera tessera-idle tessera-lock tessera-settings tessera-shell tessera-mcp \
-    tessera-networkd tessera-cast tessera-castd; do
-    install -Dm755 "${WORKDIR}/target/release/$b" "${STAGING_DIR}/usr/bin/$b"
-done
-
-install -Dm755 system/bin/tessera-session "${STAGING_DIR}/usr/bin/tessera-session"
-install -Dm644 system/lib/systemd/user/tessera.service "${STAGING_DIR}/usr/lib/systemd/user/tessera.service"
-install -Dm644 system/lib/systemd/user/tessera-shutdown.target "${STAGING_DIR}/usr/lib/systemd/user/tessera-shutdown.target"
-install -Dm644 system/lib/systemd/user/session.slice.d/50-tessera-compositor.conf "${STAGING_DIR}/usr/lib/systemd/user/session.slice.d/50-tessera-compositor.conf"
-install -Dm644 system/lib/systemd/system/user.slice.d/50-tessera-compositor-memory.conf "${STAGING_DIR}/usr/lib/systemd/system/user.slice.d/50-tessera-compositor-memory.conf"
-install -Dm644 system/lib/systemd/system/user-.slice.d/50-tessera-compositor-memory.conf "${STAGING_DIR}/usr/lib/systemd/system/user-.slice.d/50-tessera-compositor-memory.conf"
-install -Dm644 system/lib/systemd/system/user@.service.d/50-tessera-compositor-limits.conf "${STAGING_DIR}/usr/lib/systemd/system/user@.service.d/50-tessera-compositor-limits.conf"
-install -Dm644 system/share/applications/com.hihusky.Tessera.Settings.desktop "${STAGING_DIR}/usr/share/applications/com.hihusky.Tessera.Settings.desktop"
-install -Dm644 system/share/icons/hicolor/scalable/apps/com.hihusky.Tessera.Settings.svg "${STAGING_DIR}/usr/share/icons/hicolor/scalable/apps/com.hihusky.Tessera.Settings.svg"
-install -Dm644 system/etc/pam.d/tessera-lock "${STAGING_DIR}/etc/pam.d/tessera-lock"
-install -Dm644 LICENSE "${STAGING_DIR}/usr/share/licenses/tessera/LICENSE"
+"${WORKDIR}/target/release/xtask" install \
+    --destdir "${STAGING_DIR}" \
+    --prefix /usr \
+    --sysconfdir /etc \
+    --bin-dir "${WORKDIR}/target/release"
 '''
 
 [[output]]
@@ -96,7 +83,7 @@ runtime_deps = [
     'librsvg >= 2.48', 'cairo', 'glib',
     'libpng', 'libjpeg-turbo', 'libwebp',
     'brightnessctl', 'dbus',
-    'seatd', 'libinput', 'systemd', 'linux-pam', 'libcap',
+    'seatd', 'libinput', 'systemd', 'linux-pam', 'libcap', 'pipewire',
     'wayland', 'libxkbcommon', 'vulkan-loader',
     'gcc:gcc-libs', 'glibc',
     'bash', 'procps-ng',
