@@ -1,6 +1,6 @@
 name = "readline"
 version = "8.3"
-release = 1
+release = 2
 description = "GNU readline library for command-line editing and history"
 license = "GPL-3.0-or-later"
 arch = "x86_64"
@@ -29,6 +29,21 @@ type = "http"
 sha256 = "SKIP"
 url = "https://mirrors.kernel.org/gnu/readline/readline-${VERSION}-patches/readline83-003"
 
+[[sources]]
+type = "http"
+sha256 = "SKIP"
+url = "https://mirrors.kernel.org/gnu/readline/readline-${VERSION}-patches/readline83-004"
+
+[[sources]]
+type = "http"
+sha256 = "SKIP"
+url = "https://mirrors.kernel.org/gnu/readline/readline-${VERSION}-patches/readline83-005"
+
+[[sources]]
+type = "http"
+sha256 = "SKIP"
+url = "https://mirrors.kernel.org/gnu/readline/readline-${VERSION}-patches/readline83-006"
+
 [options]
 ccache = true
 
@@ -38,6 +53,9 @@ cd source/readline-${VERSION}
 patch -Np0 < ${WORKDIR}/readline83-001
 patch -Np0 < ${WORKDIR}/readline83-002
 patch -Np0 < ${WORKDIR}/readline83-003
+patch -Np0 < ${WORKDIR}/readline83-004
+patch -Np0 < ${WORKDIR}/readline83-005
+patch -Np0 < ${WORKDIR}/readline83-006
 sed -i '/MV.*old/d' Makefile.in
 sed -i '/{OLDSUFF}/c:' support/shlib-install'''
 

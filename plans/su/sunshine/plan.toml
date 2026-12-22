@@ -1,13 +1,46 @@
 name = "sunshine"
 version = "2026.914.233613"
-release = 1
-description = "Self-hosted game stream host for Moonlight"
+release = 2
+description = "Self-hosted game stream host for Moonlight (Wayland / Portal / KMS)"
 license = "GPL-3.0-only"
 arch = "x86_64"
 url = "https://app.lizardbyte.dev/Sunshine"
 
-build_deps = ['cmake', 'ninja', 'nodejs', 'pkgconf', 'wayland-protocols']
-link_deps = ['openssl', 'curl', 'miniupnpc', 'libdrm', 'libcap', 'libva', 'wayland', 'libevdev', 'boost', 'pipewire', 'ffmpeg']
+build_deps = [
+    'cmake',
+    'ninja',
+    'pkgconf',
+    'git',
+    'nasm',
+    'nodejs',
+    'python',
+    'python-jinja2',
+    'nlohmann-json',
+    'wayland-protocols',
+    'vulkan-headers',
+    'shaderc',
+    'systemd',
+]
+link_deps = [
+    'openssl',
+    'curl',
+    'miniupnpc',
+    'libdrm',
+    'libcap',
+    'libva',
+    'wayland',
+    'mesa',
+    'libevdev',
+    'boost',
+    'pipewire',
+    'glib',
+    'opus',
+    'libpulse',
+    'vulkan-loader',
+    'x264',
+    'x265',
+    'svt-av1',
+]
 
 [[sources]]
 type = "git"
@@ -18,31 +51,146 @@ git_metadata = true
 extract_to = "source"
 
 [pipeline.prepare]
+isolation = "relaxed"
 script = '''
 cd source
-git submodule update --init --recursive
+git submodule update --init --recursive --depth 1 --jobs 8
+
+# Fetch nv-codec-headers at the pinned tag so configure runs 100% offline
+NV_TAG=$(sed -n 's/^set(NV_CODEC_HEADERS_13_1_TAG[[:space:]]*\([^)]*\))/\1/p' third-party/build-deps/package-lock.cmake)
+git clone --depth 1 --branch "${NV_TAG:-n13.1.15.0}" \
+    https://github.com/FFmpeg/nv-codec-headers.git "${WORKDIR}/nv-codec-headers"
+
+# Allow system Boost >= 1.90 (where boost_system stub library was removed)
 sed -i 's/ EXACT COMPONENTS/ COMPONENTS/g' cmake/dependencies/Boost_Sunshine.cmake
-sed -i '/if(NOT DEFINED FFMPEG_PREPARED_BINARIES)/,/set(FFMPEG_INCLUDE_DIRS/c\
-pkg_check_modules(FFMPEG REQUIRED libavcodec libavutil libswscale)\n\
-set(FFMPEG_LIBRARIES ${FFMPEG_LIBRARIES} ${FFMPEG_PLATFORM_LIBRARIES})\n\
-set(FFMPEG_INCLUDE_DIRS ${FFMPEG_INCLUDE_DIRS})' cmake/dependencies/common.cmake
+sed -i '/^[[:space:]]*system$/d' cmake/dependencies/Boost_Sunshine.cmake
+
+# Apply LizardByte CBS patches to bundled FFmpeg submodule
+FFMPEG_SRC="${WORKDIR}/source/third-party/build-deps/third-party/FFmpeg/FFmpeg"
+CBS_PATCH_DIR="${WORKDIR}/source/third-party/build-deps/patches/FFmpeg/FFmpeg/cbs"
+for p in "${CBS_PATCH_DIR}"/*.patch; do
+    [ -f "$p" ] || continue
+    git -C "${FFMPEG_SRC}" apply "$p"
+done
 '''
 
 [pipeline.configure]
 script = '''
-cd source
+FFMPEG_SRC="${WORKDIR}/source/third-party/build-deps/third-party/FFmpeg/FFmpeg"
+FFMPEG_PREFIX="${WORKDIR}/ffmpeg-prepared"
+
+# Build minimal static Wayland/VA-API/Vulkan FFmpeg + libcbs.a (no X11, no libnuma)
+cd "${FFMPEG_SRC}"
+./configure \
+    --prefix="${FFMPEG_PREFIX}" \
+    --disable-all \
+    --disable-autodetect \
+    --disable-iconv \
+    --disable-shared \
+    --enable-static \
+    --enable-pic \
+    --enable-gpl \
+    --enable-avcodec \
+    --enable-avutil \
+    --enable-bsfs \
+    --enable-swscale \
+    --enable-encoder=mpeg2video,h263p \
+    --enable-vaapi \
+    --enable-encoder=h264_vaapi,hevc_vaapi,av1_vaapi,mpeg2_vaapi \
+    --enable-vulkan \
+    --enable-encoder=h264_vulkan,hevc_vulkan,av1_vulkan \
+    --enable-libx264 \
+    --enable-encoder=libx264 \
+    --enable-libx265 \
+    --enable-encoder=libx265 \
+    --enable-libsvtav1 \
+    --enable-encoder=libsvtav1 \
+    --enable-v4l2_m2m \
+    --enable-encoder=h264_v4l2m2m
+
+make -j$(nproc)
+make install
+
+# Build libcbs.a and install required private FFmpeg CBS headers
+CBS_OBJ_DIR="${WORKDIR}/cbs-obj"
+mkdir -p "${CBS_OBJ_DIR}" \
+    "${FFMPEG_PREFIX}/include/libavcodec/hevc" \
+    "${FFMPEG_PREFIX}/include/libavcodec/x86" \
+    "${FFMPEG_PREFIX}/include/libavutil/x86"
+
+CBS_SRCS="
+    libavcodec/cbs.c
+    libavcodec/cbs_h2645.c
+    libavcodec/cbs_av1.c
+    libavcodec/cbs_vp8.c
+    libavcodec/cbs_vp9.c
+    libavcodec/cbs_mpeg2.c
+    libavcodec/cbs_jpeg.c
+    libavcodec/cbs_sei.c
+    libavcodec/h264_levels.c
+    libavcodec/h2645_parse.c
+    libavcodec/vp8data.c
+    libavutil/intmath.c
+"
+for src in ${CBS_SRCS}; do
+    obj="${CBS_OBJ_DIR}/$(basename "${src}" .c).o"
+    gcc -c "${FFMPEG_SRC}/${src}" -o "${obj}" \
+        -I"${FFMPEG_SRC}" -O2 -fPIC \
+        -Wall -Wno-incompatible-pointer-types -Wno-format -Wno-format-extra-args
+done
+ar rcs "${FFMPEG_PREFIX}/lib/libcbs.a" "${CBS_OBJ_DIR}"/*.o
+
+install -m644 "${FFMPEG_SRC}/config.h" "${FFMPEG_PREFIX}/include/"
+for hdr in \
+    av1.h cbs_av1.h cbs_bsf.h cbs.h cbs_h2645.h cbs_h264.h cbs_h265.h \
+    cbs_jpeg.h cbs_mpeg2.h cbs_sei.h cbs_vp8.h cbs_vp9.h codec_desc.h \
+    codec_id.h codec_par.h defs.h get_bits.h h264_levels.h h2645_parse.h \
+    h264.h mathops.h packet.h sei.h version_major.h vlc.h; do
+    install -m644 "${FFMPEG_SRC}/libavcodec/${hdr}" "${FFMPEG_PREFIX}/include/libavcodec/"
+done
+install -m644 "${FFMPEG_SRC}/libavcodec/hevc/hevc.h" "${FFMPEG_PREFIX}/include/libavcodec/hevc/"
+for hdr in attributes.h attributes_internal.h intmath.h; do
+    install -m644 "${FFMPEG_SRC}/libavutil/${hdr}" "${FFMPEG_PREFIX}/include/libavutil/"
+done
+[ -f "${FFMPEG_SRC}/libavcodec/x86/mathops.h" ] && install -m644 "${FFMPEG_SRC}/libavcodec/x86/mathops.h" "${FFMPEG_PREFIX}/include/libavcodec/x86/"
+[ -f "${FFMPEG_SRC}/libavutil/x86/asm.h" ] && install -m644 "${FFMPEG_SRC}/libavutil/x86/asm.h" "${FFMPEG_PREFIX}/include/libavutil/x86/"
+[ -f "${FFMPEG_SRC}/libavutil/x86/intmath.h" ] && install -m644 "${FFMPEG_SRC}/libavutil/x86/intmath.h" "${FFMPEG_PREFIX}/include/libavutil/x86/"
+
+# Provide nv-codec-headers in FFMPEG_PREFIX so nv_codec_headers.cmake skips CPM fetch
+cp -a "${WORKDIR}/nv-codec-headers/include/ffnvcodec" "${FFMPEG_PREFIX}/include/"
+
+# Configure Sunshine
+cd "${WORKDIR}/source"
 cmake -B build -G Ninja \
     -DCMAKE_INSTALL_PREFIX=/usr \
     -DCMAKE_BUILD_TYPE=Release \
+    -DSUNSHINE_EXECUTABLE_PATH=/usr/bin/sunshine \
+    -DSUNSHINE_ASSETS_DIR=share/sunshine \
     -DSUNSHINE_ENABLE_WAYLAND=ON \
+    -DSUNSHINE_ENABLE_PORTAL=ON \
+    -DSUNSHINE_ENABLE_DRM=ON \
+    -DSUNSHINE_ENABLE_VAAPI=ON \
+    -DSUNSHINE_ENABLE_VULKAN=ON \
     -DSUNSHINE_ENABLE_X11=OFF \
+    -DSUNSHINE_ENABLE_KWIN=OFF \
+    -DSUNSHINE_ENABLE_CUDA=OFF \
+    -DCUDA_FAIL_ON_MISSING=OFF \
     -DSUNSHINE_ENABLE_TRAY=OFF \
     -DSUNSHINE_SYSTEM_WAYLAND_PROTOCOLS=ON \
+    -DSUNSHINE_SYSTEM_VULKAN_HEADERS=ON \
+    -DGLAD_SKIP_PIP_INSTALL=ON \
     -DBOOST_USE_STATIC=OFF \
+    -DOPUS_USE_STATIC=OFF \
+    -DFFMPEG_PREPARED_BINARIES="${FFMPEG_PREFIX}" \
+    -DFFMPEG_PLATFORM_LIBRARIES="va;va-drm;x264;x265;SvtAv1Enc;vulkan;drm" \
+    -DBUILD_DOCS=OFF \
+    -DBUILD_TESTS=OFF \
     -DBUILD_WERROR=OFF
 '''
 
 [pipeline.compile]
+# Web UI build invokes npm install
+isolation = "relaxed"
 script = '''
 cd source
 ninja -C build
@@ -55,4 +203,66 @@ DESTDIR=${STAGING_DIR} ninja -C build install
 '''
 
 [[output]]
-runtime_deps = ['openssl', 'curl', 'miniupnpc', 'libdrm', 'libcap', 'libva', 'wayland', 'libevdev', 'boost', 'pipewire', 'ffmpeg', 'nodejs']
+runtime_deps = [
+    'openssl',
+    'curl',
+    'miniupnpc',
+    'libdrm',
+    'libcap',
+    'libva',
+    'wayland',
+    'mesa',
+    'libevdev',
+    'boost',
+    'pipewire',
+    'glib',
+    'opus',
+    'libpulse',
+    'vulkan-loader',
+    'x264',
+    'x265',
+    'svt-av1',
+    'xdg-desktop-portal',
+]
+
+[output.hooks]
+post_install = '''
+setcap cap_sys_admin,cap_sys_nice+p "$(readlink -f /usr/bin/sunshine)" 2>/dev/null || true
+if command -v udevadm >/dev/null 2>&1; then
+    udevadm control --reload-rules 2>/dev/null || true
+    udevadm trigger --property-match=DEVNAME=/dev/uinput 2>/dev/null || true
+    udevadm trigger --property-match=DEVNAME=/dev/uhid 2>/dev/null || true
+    udevadm trigger --subsystem-match=hidraw 2>/dev/null || true
+    udevadm trigger --subsystem-match=input 2>/dev/null || true
+fi
+modprobe uinput 2>/dev/null || true
+modprobe uhid 2>/dev/null || true
+if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+    for run_dir in /run/user/*; do
+        [ -S "$run_dir/bus" ] || continue
+        uid=${run_dir##*/}
+        systemctl is-active --quiet "user@${uid}.service" 2>/dev/null || continue
+        systemctl --user -M "${uid}@" daemon-reload 2>/dev/null || true
+    done
+fi
+'''
+post_upgrade = '''
+setcap cap_sys_admin,cap_sys_nice+p "$(readlink -f /usr/bin/sunshine)" 2>/dev/null || true
+if command -v udevadm >/dev/null 2>&1; then
+    udevadm control --reload-rules 2>/dev/null || true
+    udevadm trigger --property-match=DEVNAME=/dev/uinput 2>/dev/null || true
+    udevadm trigger --property-match=DEVNAME=/dev/uhid 2>/dev/null || true
+    udevadm trigger --subsystem-match=hidraw 2>/dev/null || true
+    udevadm trigger --subsystem-match=input 2>/dev/null || true
+fi
+modprobe uinput 2>/dev/null || true
+modprobe uhid 2>/dev/null || true
+if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+    for run_dir in /run/user/*; do
+        [ -S "$run_dir/bus" ] || continue
+        uid=${run_dir##*/}
+        systemctl is-active --quiet "user@${uid}.service" 2>/dev/null || continue
+        systemctl --user -M "${uid}@" daemon-reload 2>/dev/null || true
+    done
+fi
+'''

@@ -19,7 +19,7 @@ plans = [
     "pkgconf",
 
     # Network clients
-    "iwd",
+    "wpa_supplicant",
     "dhcpcd",
     "openssh",
     "rsync",

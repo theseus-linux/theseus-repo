@@ -1,0 +1,70 @@
+name = "libpulse"
+version = "17.0"
+release = 1
+description = "PulseAudio client libraries (client-only, without daemon, for PipeWire compatibility)"
+license = "LGPL-2.1-or-later"
+arch = "x86_64"
+url = "https://www.freedesktop.org/wiki/Software/PulseAudio/"
+
+build_deps = ['meson', 'ninja', 'pkgconf', 'm4', 'perl']
+link_deps = ['dbus', 'glib', 'libsndfile', 'systemd']
+
+[[sources]]
+type = "http"
+url = "https://freedesktop.org/software/pulseaudio/releases/pulseaudio-${VERSION}.tar.xz"
+sha256 = "053794d6671a3e397d849e478a80b82a63cb9d8ca296bd35b73317bb5ceb87b5"
+extract_to = "source"
+
+[pipeline.configure]
+script = '''
+cd source/pulseaudio-${VERSION}
+meson setup build \
+    --prefix=/usr \
+    --buildtype=release \
+    -D daemon=false \
+    -D client=true \
+    -D database=simple \
+    -D doxygen=false \
+    -D man=false \
+    -D tests=false \
+    -D dbus=enabled \
+    -D glib=enabled \
+    -D systemd=enabled \
+    -D x11=disabled \
+    -D alsa=disabled \
+    -D asyncns=disabled \
+    -D avahi=disabled \
+    -D bluez5=disabled \
+    -D gstreamer=disabled \
+    -D gtk=disabled \
+    -D jack=disabled \
+    -D lirc=disabled \
+    -D openssl=disabled \
+    -D orc=disabled \
+    -D oss-output=disabled \
+    -D samplerate=disabled \
+    -D soxr=disabled \
+    -D speex=disabled \
+    -D udev=disabled \
+    -D valgrind=disabled \
+    -D gsettings=disabled \
+    -D fftw=disabled \
+    -D tcpwrap=disabled \
+    -D webrtc-aec=disabled \
+    -D hal-compat=false
+'''
+
+[pipeline.compile]
+script = '''
+cd source/pulseaudio-${VERSION}
+ninja -C build -j$(nproc)
+'''
+
+[pipeline.staging]
+script = '''
+cd source/pulseaudio-${VERSION}
+DESTDIR=${STAGING_DIR} ninja -C build install
+'''
+
+[[output]]
+runtime_deps = ['dbus', 'glib', 'libsndfile', 'systemd']

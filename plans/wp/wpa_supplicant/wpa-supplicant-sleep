@@ -1,0 +1,22 @@
+#!/bin/sh
+# Only systemd's sleep services call this helper. The supplicant may be
+# absent, disabled, or running in a different configuration.
+set -eu
+case "${1-}" in
+    suspend|resume) ;;
+    *) exit 2 ;;
+esac
+
+dir=/run/wpa-supplicant-private
+[ -S "$dir/global" ] || exit 0
+
+# Address the global socket by directory and basename. In 2.12 the -g
+# client ignores -s and would put its reply socket in the shared /tmp.
+# wpa_cli can exit successfully even if the daemon replied FAIL.
+if reply=$(/usr/bin/timeout -k 1s 1s /usr/bin/wpa_cli -p "$dir" -i global -s "$dir" "$1") &&
+    [ "$reply" = OK ]; then
+    printf 'wpa_supplicant acknowledged %s\n' "$1"
+    exit 0
+fi
+printf 'wpa_supplicant did not acknowledge %s\n' "$1" >&2
+exit 1

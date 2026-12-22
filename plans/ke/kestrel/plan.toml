@@ -1,10 +1,10 @@
 name = "kestrel"
-version = "0.0.5"
+version = "0.0.10"
 release = 1
 description = "Control-plane orchestrator for Linux wireless networking"
 license = "LGPL-2.1-or-later"
 arch = "x86_64"
-url = "https://github.com/ming2k/kestrel"
+url = "https://github.com/atrium-desktop/kestrel"
 
 # Pure-Rust workspace: zbus speaks D-Bus directly, so no libdbus or systemd
 # development headers are needed at build time. rust-toolchain.toml pins
@@ -14,12 +14,20 @@ build_deps = ['rust-bin']
 link_deps = ['gcc:gcc-libs', 'glibc']
 
 # GitHub's tag archive, pinned by digest. The repository itself is
-# https://github.com/ming2k/kestrel (git@github.com:ming2k/kestrel.git).
+# https://github.com/atrium-desktop/kestrel (git@github.com:atrium-desktop/kestrel.git).
 [[sources]]
 type = "http"
-url = "https://github.com/ming2k/kestrel/archive/refs/tags/v${VERSION}.tar.gz"
-sha256 = "b8f3210a90223ef17d92c1607ac2ac64c44397da52a9e42b5edc5dca352f643d"
+url = "https://github.com/atrium-desktop/kestrel/archive/refs/tags/v${VERSION}.tar.gz"
+sha256 = "7a50ffd027b270bef350f9127e9c2c1f4d71f212e57cf4d368e7a2c445b9caf8"
 extract_to = "source"
+
+[[sources]]
+type = "local"
+path = "kestrel-p2p.nft"
+
+[[sources]]
+type = "local"
+path = "50-kestrel-p2p.conf"
 
 [pipeline.compile]
 isolation = "relaxed"
@@ -48,12 +56,15 @@ cargo test --locked -p kestrel-model -p kestrel-machines -p kestrel-cli
 # tmpfiles snippet, D-Bus policy and activation file, polkit actions, the
 # example configuration, shell completions, and the documentation tree. Every
 # dependency was fetched and built in `compile`, so keep the packaging stage
-# offline.
+# offline. The Makefile resolves TARGET_DIR with $(abspath ...) from inside
+# source/kestrel-${VERSION}, so ../../target points at the workspace
+# CARGO_TARGET_DIR. It also re-runs cargo build for the completion and WPA
+# config paths, reusing the already-fetched offline artifacts.
 [pipeline.staging]
 env = { CARGO_HOME = '${WORKDIR}/.cargo', CARGO_TARGET_DIR = '${WORKDIR}/target', CARGO_NET_OFFLINE = 'true' }
 script = '''
 cd source/kestrel-${VERSION}
-make install PREFIX=/usr DESTDIR="${STAGING_DIR}"
+make install PREFIX=/usr DESTDIR="${STAGING_DIR}" TARGET_DIR=../../target
 
 test -x "${STAGING_DIR}/usr/bin/kestrel"
 test -x "${STAGING_DIR}/usr/libexec/kestrel-daemon"
@@ -65,17 +76,26 @@ test -f "${STAGING_DIR}/usr/share/polkit-1/actions/com.hihusky.kestrel.policy"
 test -f "${STAGING_DIR}/usr/share/bash-completion/completions/kestrel"
 test -f "${STAGING_DIR}/usr/share/zsh/site-functions/_kestrel"
 test -f "${STAGING_DIR}/usr/share/fish/vendor_completions.d/kestrel.fish"
-test -f "${STAGING_DIR}/etc/kestrel/kestrel.toml.example"'''
+test -f "${STAGING_DIR}/usr/share/kestrel/wpa-client.conf"
+test -f "${STAGING_DIR}/etc/kestrel/kestrel.toml.example"
+
+# P2P firewall rule: loaded by nftables.service after /etc/nftables.conf.
+install -Dm644 "${WORKDIR}/kestrel-p2p.nft" \
+    "${STAGING_DIR}/etc/nftables/kestrel-p2p.nft"
+install -Dm644 "${WORKDIR}/50-kestrel-p2p.conf" \
+    "${STAGING_DIR}/usr/lib/systemd/system/nftables.service.d/50-kestrel-p2p.conf"
+test -f "${STAGING_DIR}/etc/nftables/kestrel-p2p.nft"
+test -f "${STAGING_DIR}/usr/lib/systemd/system/nftables.service.d/50-kestrel-p2p.conf"'''
 
 [[output]]
 # The daemon drives systemd-networkd over D-Bus, owns com.hihusky.Kestrel on
 # the system bus (polkit or bus policy authorizes callers), and seals saved
-# credentials with systemd-creds. wpa_supplicant is the default L2 backend;
-# iwd is a supported alternative but the two are mutually exclusive, so it is
-# intentionally not a hard dependency. NetworkManager/connman conflict with
+# credentials with systemd-creds. wpa_supplicant provides wireless control
+# through its system bus API. NetworkManager/connman conflict with
 # the unit and must not run alongside it.
 runtime_deps = [
     'dbus',
+    'nftables',
     'gcc:gcc-libs',
     'glibc',
     'polkit',
@@ -87,12 +107,14 @@ runtime_deps = [
 
 [output.hooks]
 # Ship the unit but leave enablement to the deployment layer: starting Kestrel
-# takes over every wireless interface from NetworkManager/iwd and expects
+# takes over every wireless interface from NetworkManager and expects
 # systemd-networkd and systemd-resolved to be up.
 post_install = '''
 systemd-tmpfiles --create kestrel.conf 2>/dev/null || true
 systemctl daemon-reload 2>/dev/null || true
 systemctl reload dbus 2>/dev/null || true
+# Apply the p2p-* accept rule to the running firewall as well.
+systemctl reload nftables.service 2>/dev/null || true
 echo ":: Kestrel expects systemd-networkd and systemd-resolved to be running."
 echo ":: Create the credential host key once with: systemd-creds setup"
 echo ":: Do not run Kestrel alongside NetworkManager or connman."
@@ -102,6 +124,11 @@ post_upgrade = '''
 systemd-tmpfiles --create kestrel.conf 2>/dev/null || true
 systemctl daemon-reload 2>/dev/null || true
 systemctl reload dbus 2>/dev/null || true
+systemctl reload nftables.service 2>/dev/null || true
 '''
 pre_remove = "systemctl disable --now kestrel.service 2>/dev/null || true"
-post_remove = "systemctl daemon-reload 2>/dev/null || true"
+post_remove = '''
+systemctl daemon-reload 2>/dev/null || true
+# Drop the kestrel rule from the live ruleset now that the drop-in is gone.
+systemctl reload nftables.service 2>/dev/null || true
+'''

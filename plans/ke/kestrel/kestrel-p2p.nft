@@ -1,0 +1,12 @@
+#!/usr/bin/nft -f
+# Allow inbound traffic on Kestrel's P2P interfaces (p2p-*).
+#
+# Loaded by the nftables.service drop-in right after /etc/nftables.conf has
+# rebuilt the ruleset. Referencing the existing inet filter/input chain appends
+# this rule to it; because every load starts with `flush ruleset`, repeated
+# boots/reloads never accumulate duplicates.
+table inet filter {
+    chain input {
+        iifname "p2p-*" accept comment "kestrel-p2p"
+    }
+}

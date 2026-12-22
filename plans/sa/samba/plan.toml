@@ -1,0 +1,251 @@
+name = "samba"
+version = "4.25.4"
+release = 3
+description = "SMB/CIFS file server and client suite for UNIX"
+license = "GPL-3.0-or-later"
+arch = "x86_64"
+url = "https://www.samba.org/"
+
+link_deps = [
+    'acl',
+    'attr',
+    'glibc',
+    'gnutls',
+    'icu',
+    'jansson',
+    'libarchive',
+    'libcap',
+    'liburing',
+    'libxcrypt',
+    'linux-pam',
+    'ncurses',
+    'popt',
+    'readline',
+    'systemd',
+    'zlib',
+]
+build_deps = [
+    'bison',
+    'docbook-xml',
+    'docbook-xsl',
+    'flex',
+    'libxslt',
+    'perl',
+    'perl-parse-yapp',
+    'pkgconf',
+    'python',
+]
+
+[[sources]]
+type = "http"
+sha256 = "1a9e4545100e412e5404879689e07be8d9ded2b9675745984dbe115ec3e61355"
+url = "https://download.samba.org/pub/samba/stable/samba-${VERSION}.tar.gz"
+extract_to = "source"
+
+[[sources]]
+type = "local"
+path = "samba.nft"
+
+[[sources]]
+type = "local"
+path = "50-samba.conf"
+
+[options]
+ccache = true
+
+# Standalone SMB2/SMB3 file server configuration aligned with the plan tree:
+#   - AD DC, ADS, LDAP, Winbind, LMDB, and Python bindings are disabled to keep
+#     the dependency footprint minimal.
+#   - talloc/tdb/tevent/ldb are bundled via waf auto-bundling (Samba 4.25
+#     requires talloc >= 2.6.0), while system popt, zlib, gnutls, jansson,
+#     liburing, and systemd are linked directly.
+#   - Avahi, CUPS, FAM, and legacy SunRPC quotas are disabled.
+[pipeline.configure]
+script = '''
+cd source/samba-${VERSION}
+# Wright's build sandbox uses a single-UID user namespace, so runtime setresuid()
+# tests to UID 1 fail with EINVAL. On x86_64 Linux, thread-specific credential
+# syscalls are always supported; keep compile/link checking with execute=False.
+python3 -c '
+p = "source3/wscript"
+s = open(p).read()
+old = "                                execute=True,\n                                msg=\"Checking whether we can use Linux thread-specific credentials\")"
+new = "                                execute=False,\n                                msg=\"Checking whether we can use Linux thread-specific credentials\")"
+assert old in s, "expected Linux thread credentials check not found"
+open(p, "w").write(s.replace(old, new, 1))
+'
+./configure \
+    --prefix=/usr \
+    --enable-fhs \
+    --sbindir=/usr/bin \
+    --sysconfdir=/etc \
+    --localstatedir=/var \
+    --libdir=/usr/lib \
+    --libexecdir=/usr/lib \
+    --with-configdir=/etc/samba \
+    --with-lockdir=/var/cache/samba \
+    --with-sockets-dir=/run/samba \
+    --with-piddir=/run/samba \
+    --with-cachedir=/var/cache/samba \
+    --with-statedir=/var/lib/samba \
+    --with-privatedir=/var/lib/samba/private \
+    --with-logfilebase=/var/log/samba \
+    --with-pammodulesdir=/usr/lib/security \
+    --with-systemd \
+    --systemd-install-services \
+    --with-systemddir=/usr/lib/systemd/system \
+    --with-pam \
+    --with-acl-support \
+    --with-json \
+    --without-ad-dc \
+    --without-ads \
+    --without-ldap \
+    --without-ldb-lmdb \
+    --without-winbind \
+    --without-quotas \
+    --without-fam \
+    --disable-avahi \
+    --disable-cups \
+    --disable-iprint \
+    --disable-python \
+    --with-shared-modules='!vfs_snapper''''
+
+[pipeline.compile]
+script = '''
+cd source/samba-${VERSION}
+make -j$(nproc)'''
+
+[pipeline.staging]
+script = '''
+cd source/samba-${VERSION}
+make DESTDIR=${STAGING_DIR} install
+
+# Runtime /run is managed by systemd-tmpfiles; do not ship /run in the archive.
+rm -rf ${STAGING_DIR}/run
+
+# Remove unused AD DC and CUPS background queue units (--without-ad-dc --disable-cups).
+rm -f ${STAGING_DIR}/usr/lib/systemd/system/samba.service \
+      ${STAGING_DIR}/usr/lib/systemd/system/samba-bgqd.service
+
+# Default standalone SMB2/SMB3 file server configuration (passwordless guest access).
+install -dm755 ${STAGING_DIR}/etc/samba
+cat << 'EOF' > ${STAGING_DIR}/etc/samba/smb.conf
+# /etc/samba/smb.conf - Default standalone Samba file server configuration
+# Validate changes with: testparm -s
+
+[global]
+   workgroup = WORKGROUP
+   server string = Samba File Server
+   server role = standalone server
+
+   # Require SMB2+ (disable legacy SMB1/NT1)
+   server min protocol = SMB2
+   client min protocol = SMB2
+
+   # Passwordless guest access by default for zero-effort LAN sharing
+   security = user
+   passdb backend = tdbsam
+   map to guest = Bad User
+   guest account = nobody
+
+   # Logging (also viewable via journalctl -u smb.service)
+   logging = file
+   log file = /var/log/samba/log.%m
+   max log size = 1000
+
+   # Performance (io_uring VFS module)
+   vfs objects = io_uring
+
+   # Disable printer sharing by default
+   load printers = no
+   printing = bsd
+   printcap name = /dev/null
+   disable spoolss = yes
+
+[share]
+   comment = Shared Files
+   path = /srv/samba/share
+   browseable = yes
+   read only = no
+   guest ok = yes
+   force user = nobody
+   force group = nogroup
+   create mask = 0664
+   directory mask = 0775
+EOF
+chmod 644 ${STAGING_DIR}/etc/samba/smb.conf
+
+# PAM configuration matching this system's system-auth / system-account stack.
+install -dm755 ${STAGING_DIR}/etc/pam.d
+cat << 'EOF' > ${STAGING_DIR}/etc/pam.d/samba
+#%PAM-1.0
+auth      include   system-auth
+account   include   system-account
+session   include   system-session
+password  include   system-password
+EOF
+chmod 644 ${STAGING_DIR}/etc/pam.d/samba
+
+# Runtime, state, cache, log, and world-writable default share directory.
+install -dm755 ${STAGING_DIR}/usr/lib/tmpfiles.d
+cat << 'EOF' > ${STAGING_DIR}/usr/lib/tmpfiles.d/samba.conf
+d /run/samba 0755 root root -
+d /var/cache/samba 0755 root root -
+d /var/lib/samba 0755 root root -
+d /var/lib/samba/private 0700 root root -
+d /var/log/samba 0755 root root -
+d /srv/samba 0755 root root -
+d /srv/samba/share 1777 root root -
+z /srv/samba/share 1777 root root -
+EOF
+
+# Firewall rule: loaded by nftables.service after /etc/nftables.conf.
+install -Dm644 "${WORKDIR}/samba.nft" \
+    "${STAGING_DIR}/etc/nftables/samba.nft"
+install -Dm644 "${WORKDIR}/50-samba.conf" \
+    "${STAGING_DIR}/usr/lib/systemd/system/nftables.service.d/50-samba.conf"'''
+
+[[output]]
+runtime_deps = [
+    'acl',
+    'attr',
+    'glibc',
+    'gnutls',
+    'icu',
+    'jansson',
+    'libarchive',
+    'libcap',
+    'liburing',
+    'libxcrypt',
+    'linux-pam',
+    'ncurses',
+    'nftables',
+    'popt',
+    'readline',
+    'systemd',
+    'zlib',
+]
+backup = [
+    "/etc/samba/smb.conf",
+    "/etc/pam.d/samba",
+]
+
+[output.hooks]
+# Ship systemd units but leave daemon enablement to the user or folio layer.
+post_install = '''
+systemd-tmpfiles --create /usr/lib/tmpfiles.d/samba.conf 2>/dev/null || true
+systemctl daemon-reload 2>/dev/null || true
+systemctl reload nftables.service 2>/dev/null || true
+echo ":: Drop files into /srv/samba/share/ and start Samba with:"
+echo "::   systemctl start smb.service"
+'''
+post_upgrade = '''
+systemd-tmpfiles --create /usr/lib/tmpfiles.d/samba.conf 2>/dev/null || true
+systemctl daemon-reload 2>/dev/null || true
+systemctl reload nftables.service 2>/dev/null || true
+'''
+pre_remove = "systemctl disable --now smb.service nmb.service 2>/dev/null || true"
+post_remove = '''
+systemctl daemon-reload 2>/dev/null || true
+systemctl reload nftables.service 2>/dev/null || true
+'''

@@ -1,6 +1,6 @@
 name = "polkit"
-version = "127"
-release = 3
+version = "128"
+release = 1
 description = "Application-level toolkit for defining and handling authorization"
 license = "LGPL-2.0-or-later"
 arch = "x86_64"

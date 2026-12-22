@@ -1,0 +1,42 @@
+name = "liburing"
+version = "2.15"
+release = 1
+description = "Linux-native io_uring asynchronous I/O library"
+license = "MIT OR LGPL-2.1-only"
+arch = "x86_64"
+url = "https://github.com/axboe/liburing"
+
+link_deps = ['glibc']
+build_deps = ['pkgconf']
+
+[[sources]]
+type = "http"
+sha256 = "8d052f2622dcb3678cbaee5ff582a87572672a6c0a56533cdda5b65cb636120a"
+url = "https://github.com/axboe/liburing/archive/refs/tags/liburing-${VERSION}.tar.gz"
+extract_to = "source"
+
+[options]
+ccache = true
+
+[pipeline.configure]
+script = '''
+cd source/liburing-liburing-${VERSION}
+./configure \
+    --prefix=/usr \
+    --libdir=/usr/lib \
+    --libdevdir=/usr/lib \
+    --mandir=/usr/share/man'''
+
+[pipeline.compile]
+script = '''
+cd source/liburing-liburing-${VERSION}
+make -C src -j$(nproc)'''
+
+[pipeline.staging]
+script = '''
+cd source/liburing-liburing-${VERSION}
+make DESTDIR=${STAGING_DIR} install
+rm -f ${STAGING_DIR}/usr/lib/liburing.a ${STAGING_DIR}/usr/lib/liburing-ffi.a'''
+
+[[output]]
+runtime_deps = ['glibc']

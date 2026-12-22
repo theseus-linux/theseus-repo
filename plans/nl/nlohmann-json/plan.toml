@@ -17,18 +17,18 @@ extract_to = "source"
 
 [pipeline.configure]
 script = '''
-cd source/nlohmann-json-${VERSION}
+cd source/json-${VERSION}
 cmake -B build -G Ninja \
     -DCMAKE_INSTALL_PREFIX=/usr \
     -DJSON_BuildTests=OFF'''
 
 [pipeline.compile]
 script = '''
-cd source/nlohmann-json-${VERSION}
-ninja -C ${WORKDIR}/build -j$(nproc)'''
+cd source/json-${VERSION}
+ninja -C build -j$(nproc)'''
 
 [pipeline.staging]
 script = '''
-cd source/nlohmann-json-${VERSION}
-DESTDIR=${STAGING_DIR} ninja -C ${WORKDIR}/build install'''
+cd source/json-${VERSION}
+DESTDIR=${STAGING_DIR} ninja -C build install'''
 

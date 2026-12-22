@@ -1,5 +1,5 @@
 name = "xdg-desktop-portal-atrium"
-version = "0.0.41"
+version = "0.0.43"
 release = 1
 description = "XDG Desktop Portal backend for the Atrium / Tessera desktop"
 license = "MIT"
@@ -15,7 +15,7 @@ link_deps = [
 [[sources]]
 type = "http"
 url = "https://github.com/atrium-desktop/xdg-desktop-portal-atrium/archive/refs/tags/v${VERSION}.tar.gz"
-sha256 = "cf1b01d7aa845c0ca379bd4250738488b0288199a5f73b46cfd9f4d4faf99a68"
+sha256 = "f6b99e025c314c27f680663199ffac545456a3824f2a2df289cce8384c15c2ee"
 extract_to = "source"
 
 [[sources]]

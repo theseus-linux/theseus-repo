@@ -1,0 +1,55 @@
+name = "wsdd"
+version = "0.9"
+release = 2
+description = "Web Service Discovery host daemon for Windows network discovery"
+license = "MIT"
+arch = "x86_64"
+url = "https://github.com/christgau/wsdd"
+
+[[sources]]
+type = "http"
+sha256 = "009efafb763686d9e265ca8f1dd17696bc80fc0ee619f48ea7878ec21471f61e"
+url = "https://github.com/christgau/wsdd/archive/refs/tags/v${VERSION}.tar.gz"
+extract_to = "source"
+
+[[sources]]
+type = "local"
+path = "wsdd.nft"
+
+[[sources]]
+type = "local"
+path = "50-wsdd.conf"
+
+[pipeline.staging]
+script = '''
+cd source/wsdd-${VERSION}
+install -Dm755 src/wsdd.py "${STAGING_DIR}/usr/bin/wsdd"
+install -Dm644 man/wsdd.8 "${STAGING_DIR}/usr/share/man/man8/wsdd.8"
+install -Dm644 etc/systemd/wsdd.service "${STAGING_DIR}/usr/lib/systemd/system/wsdd.service"
+install -Dm644 etc/systemd/wsdd.defaults "${STAGING_DIR}/etc/default/wsdd"
+
+# Firewall rule: loaded by nftables.service after /etc/nftables.conf.
+install -Dm644 "${WORKDIR}/wsdd.nft" \
+    "${STAGING_DIR}/etc/nftables/wsdd.nft"
+install -Dm644 "${WORKDIR}/50-wsdd.conf" \
+    "${STAGING_DIR}/usr/lib/systemd/system/nftables.service.d/50-wsdd.conf"'''
+
+[[output]]
+runtime_deps = ['nftables', 'python', 'systemd']
+backup = ["/etc/default/wsdd"]
+
+[output.hooks]
+post_install = '''
+systemctl daemon-reload 2>/dev/null || true
+systemctl reload nftables.service 2>/dev/null || true
+echo ":: Start Windows network discovery with: systemctl start wsdd.service"
+'''
+post_upgrade = '''
+systemctl daemon-reload 2>/dev/null || true
+systemctl reload nftables.service 2>/dev/null || true
+'''
+pre_remove = "systemctl disable --now wsdd.service 2>/dev/null || true"
+post_remove = '''
+systemctl daemon-reload 2>/dev/null || true
+systemctl reload nftables.service 2>/dev/null || true
+'''

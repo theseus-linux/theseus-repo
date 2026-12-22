@@ -1,5 +1,5 @@
 name = "ncurses"
-version = "6.6-20260418"
+version = "6.6-20261212"
 release = 1
 description = "Libraries for terminal-independent handling of character screens"
 license = "MIT"
@@ -11,7 +11,7 @@ build_deps = ['pkgconf']
 
 [[sources]]
 type = "http"
-sha256 = "b2e7c61e5769b77b200250a38c21d736c3a6eb147df02e58ef2d505cb3d10c04"
+sha256 = "678c18df28195e2ddcd596ff96efffbc8f554f5649078ad82918c523d367a322"
 url = "https://invisible-island.net/archives/ncurses/current/ncurses-${VERSION}.tgz"
 extract_to = "source"
 

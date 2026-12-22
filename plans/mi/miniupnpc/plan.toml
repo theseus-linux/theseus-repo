@@ -16,7 +16,7 @@ extract_to = "source"
 
 [pipeline.configure]
 script = '''
-cd source/miniupnpc
+cd source/miniupnp-miniupnpc_2_3_3/miniupnpc
 cmake -B build -G Ninja \
     -DCMAKE_INSTALL_PREFIX=/usr \
     -DCMAKE_BUILD_TYPE=Release \
@@ -24,10 +24,10 @@ cmake -B build -G Ninja \
 
 [pipeline.compile]
 script = '''
-cd source/miniupnpc
+cd source/miniupnp-miniupnpc_2_3_3/miniupnpc
 ninja -C build'''
 
 [pipeline.staging]
 script = '''
-cd source/miniupnpc
+cd source/miniupnp-miniupnpc_2_3_3/miniupnpc
 DESTDIR=${STAGING_DIR} ninja -C build install'''

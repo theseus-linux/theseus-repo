@@ -1,19 +1,35 @@
 name = "wpa_supplicant"
 version = "2.12"
-release = 1
+release = 3
 description = "WPA/WPA2/WPA3 and EAP supplicant for Wi-Fi"
 license = "BSD-3-Clause"
 arch = "x86_64"
 url = "https://w1.fi/wpa_supplicant/"
 
 link_deps = ['dbus', 'libnl', 'ncurses', 'openssl', 'readline']
-build_deps = ['pkgconf']
+build_deps = ['pkgconf', 'coreutils']
 
 [[sources]]
 type = "http"
 sha256 = "08e23937e16d0155e55cab2b51f51fbe10d80a1aa91c4e15442645059b737ef6"
 url = "https://w1.fi/releases/wpa_supplicant-${VERSION}.tar.gz"
 extract_to = "source"
+
+[[sources]]
+type = "local"
+path = "50-global-control.conf"
+
+[[sources]]
+type = "local"
+path = "50-wpa-supplicant-sleep.conf"
+
+[[sources]]
+type = "local"
+path = "wpa-supplicant-sleep"
+
+[[sources]]
+type = "local"
+path = "check-sleep.sh"
 
 [options]
 ccache = true
@@ -37,7 +53,10 @@ make -j$(nproc) BINDIR=/usr/bin LIBDIR=/usr/lib'''
 script = '''
 cd source/wpa_supplicant-${VERSION}/wpa_supplicant
 ./wpa_supplicant -v | grep -F "v${VERSION}"
-./wpa_cli -v | grep -F "v${VERSION}"'''
+./wpa_cli -v | grep -F "v${VERSION}"
+# Review the service override if the upstream launch command changes.
+grep -Fx 'ExecStart=/usr/bin/wpa_supplicant -u' systemd/wpa_supplicant.service
+sh "${WORKDIR}/check-sleep.sh"'''
 
 [pipeline.staging]
 script = '''
@@ -60,6 +79,16 @@ install -Dm644 systemd/wpa_supplicant-nl80211@.service \
 install -Dm644 systemd/wpa_supplicant-wired@.service \
     ${STAGING_DIR}/usr/lib/systemd/system/wpa_supplicant-wired@.service
 
+units="${STAGING_DIR}/usr/lib/systemd/system"
+install -Dm644 "${WORKDIR}/50-global-control.conf" \
+    "$units/wpa_supplicant.service.d/50-global-control.conf"
+install -Dm755 "${WORKDIR}/wpa-supplicant-sleep" \
+    "${STAGING_DIR}/usr/libexec/wpa-supplicant-sleep"
+for action in suspend hibernate hybrid-sleep suspend-then-hibernate; do
+    install -Dm644 "${WORKDIR}/50-wpa-supplicant-sleep.conf" \
+        "$units/systemd-$action.service.d/50-wpa-supplicant-sleep.conf"
+done
+
 install -dm755 ${STAGING_DIR}/etc/wpa_supplicant
 
 install -Dm644 doc/docbook/wpa_supplicant.conf.5 \
@@ -74,7 +103,7 @@ install -Dm644 README ${STAGING_DIR}/usr/share/doc/wpa_supplicant/README
 install -Dm644 ../COPYING ${STAGING_DIR}/usr/share/licenses/wpa_supplicant/COPYING'''
 
 [[output]]
-runtime_deps = ['dbus', 'libnl', 'ncurses', 'openssl', 'readline']
+runtime_deps = ['bash', 'coreutils', 'dbus', 'libnl', 'ncurses', 'openssl', 'readline']
 
 [output.hooks]
 post_install = "systemctl daemon-reload 2>/dev/null || true"

@@ -1,5 +1,5 @@
 name = "sigil"
-version = "1.4.5"
+version = "1.4.10"
 release = 1
 description = "Industrial-grade zero-friction Secret Service daemon and PAM unlock module"
 license = "MIT"
@@ -9,7 +9,7 @@ url = "https://github.com/atrium-desktop/sigil"
 build_deps = [
     'rust-bin', 'pkgconf', 'llvm:clang', 'binutils',
     'meson', 'ninja', 'shader-slang >= 2026.17',
-    # optics-sc validates every generated shader with spirv-val.
+    # Optics validates internal SPIR-V shaders with spirv-val.
     'spirv-tools',
     'wayland-protocols', 'vulkan-headers',
 ]
@@ -23,15 +23,15 @@ link_deps = [
 [[sources]]
 type = "http"
 url = "https://github.com/atrium-desktop/sigil/archive/refs/tags/v${VERSION}.tar.gz"
-sha256 = "44427d583979e3d5b3c9c795fcffdc8bf8429728d25915dc939cacc68ba09f46"
+sha256 = "be73029f2e6109bf45eb6a1fffd8726b3545c08d32f90a6d35f7366151ae56df"
 extract_to = "source"
 
 # Build pinned Optics statically in-forge so sigil-prompter embeds liboptics_*.a
 # and carries no runtime dependency on pre-1.0 Optics SONAMEs.
 [[sources]]
 type = "http"
-url = "https://github.com/ming2k/optics/archive/refs/tags/v0.0.106.tar.gz"
-sha256 = "c01f2d17126dce94593527ecf55e11b2c2ba52b72d8f9ef2d16e698205f5991e"
+url = "https://github.com/ming2k/optics/archive/refs/tags/v0.0.118.tar.gz"
+sha256 = "41f296cf3c155ff93108bfcff9479b12e407202e74e771b14197745495608ece"
 extract_to = "source"
 
 [pipeline.configure]
@@ -40,7 +40,7 @@ cd source/sigil-${VERSION}
 # A local .cargo/config.toml must never be present in the release source.
 test ! -e .cargo/config.toml
 
-meson setup "${WORKDIR}/optics-build" "${WORKDIR}/source/optics-0.0.106" \
+meson setup "${WORKDIR}/optics-build" "${WORKDIR}/source/optics-0.0.118" \
     --buildtype=release \
     -Ddefault_library=static \
     -Dexamples=false \
@@ -55,7 +55,7 @@ meson compile -C "${WORKDIR}/optics-build"
 
 cd source/sigil-${VERSION}
 OPTICS_STATIC=1 \
-OPTICS_SOURCE_DIR="${WORKDIR}/source/optics-0.0.106" \
+OPTICS_SOURCE_DIR="${WORKDIR}/source/optics-0.0.118" \
 OPTICS_BUILD_DIR="${WORKDIR}/optics-build" \
     cargo build --locked --release -p sigil -p sigil-prompter -p sigil-pam
 '''

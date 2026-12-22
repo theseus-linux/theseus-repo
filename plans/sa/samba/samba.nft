@@ -1,0 +1,13 @@
+#!/usr/bin/nft -f
+# Allow inbound SMB/CIFS traffic from private LAN subnets (RFC1918 + link-local/ULA).
+#
+# Loaded by the nftables.service drop-in right after /etc/nftables.conf has
+# rebuilt the ruleset. Referencing the existing inet filter/input chain appends
+# these rules to it; because every load starts with `flush ruleset`, repeated
+# boots/reloads never accumulate duplicates.
+table inet filter {
+    chain input {
+        ip saddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } tcp dport { 139, 445 } accept comment "samba"
+        ip6 saddr { fe80::/10, fc00::/7 } tcp dport { 139, 445 } accept comment "samba"
+    }
+}
