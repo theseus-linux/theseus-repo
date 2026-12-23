@@ -72,7 +72,7 @@ jobs:
   fetch:
     name: Source fetch & verify
     needs: lint
-    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.plans != '')
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.plans != '')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -98,29 +98,42 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
           INPUT_PLANS: ${{ inputs.plans }}
         run: |
           set -euo pipefail
           targets=()
-          if [[ "$EVENT_NAME" == "pull_request" ]]; then
-            while IFS= read -r rel_dir; do
-              [[ -f "$PWD/plans/$rel_dir/plan.toml" ]] && targets+=("$(basename "$rel_dir")")
-            done < <(
-              git diff --name-only --diff-filter=ACMR "${BASE_SHA}...HEAD" -- plans/ \
-                | awk -F/ 'NF >= 4 && $1 == "plans" { print $2 "/" $3 }' \
-                | sort -u
-            )
+          if [[ "$EVENT_NAME" == "pull_request" || "$EVENT_NAME" == "push" ]]; then
+            diff_range=""
+            if [[ "$EVENT_NAME" == "pull_request" ]]; then
+              diff_range="${BASE_SHA}...HEAD"
+            elif [[ -n "$BEFORE_SHA" && "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]] \
+              && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+              diff_range="${BEFORE_SHA}..HEAD"
+            elif git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+              diff_range="HEAD~1..HEAD"
+            fi
+
+            if [[ -n "$diff_range" ]]; then
+              while IFS= read -r rel_dir; do
+                [[ -f "$PWD/plans/$rel_dir/plan.toml" ]] && targets+=("$(basename "$rel_dir")")
+              done < <(
+                git diff --name-only --diff-filter=ACMR "$diff_range" -- plans/ \
+                  | awk -F/ 'NF >= 4 && $1 == "plans" { print $2 "/" $3 }' \
+                  | sort -u
+              )
+            fi
           else
             read -r -a targets <<< "$INPUT_PLANS"
           fi
 
           if [[ ${#targets[@]} -eq 0 ]]; then
-            echo "fetch       no plans to verify"
+            echo "fetch       no changed plans to verify"
             printf '### Source Fetch & Verify\n\nNo changed plans to verify.\n' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
-          if [[ "$EVENT_NAME" == "pull_request" && ${#targets[@]} -gt "$MAX_FETCH_PLANS" ]]; then
+          if [[ "$EVENT_NAME" != "workflow_dispatch" && ${#targets[@]} -gt "$MAX_FETCH_PLANS" ]]; then
             msg="skipping source fetch: ${#targets[@]} plans changed (exceeds MAX_FETCH_PLANS=${MAX_FETCH_PLANS}); run workflow_dispatch for targeted plans"
             echo "::warning::$msg"
             printf '### Source Fetch & Verify\n\n> [!WARNING]\n> %s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"

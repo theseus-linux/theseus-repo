@@ -7,7 +7,7 @@ This repository stays pure (plans, folios, and repo metadata only — no bundled
 | Job | Scope | Trigger | What it catches |
 |---|---|---|---|
 | **Plan graph & lint** (`wright lint`) | All plans & folios | Push to `main`, PR, manual | TOML schema, `sharded-v1` placement, tier boundaries, broken `plan:output` refs, name collisions, dependency cycles |
-| **Source fetch & verify** (`wright build --fetch`) | PR-changed plans (incremental, capped at 30) | PR, manual `workflow_dispatch` | Dead upstream URLs, bad SHA256 checksums, corrupt archives |
+| **Source fetch & verify** (`wright build --fetch`) | Changed plans (incremental, capped at 30) | Push to `main`, PR, manual `workflow_dispatch` | Dead upstream URLs, bad SHA256 checksums, corrupt archives |
 
 Run the same checks locally with `wright` directly:
 

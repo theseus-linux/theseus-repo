@@ -5,7 +5,7 @@ A Wright (source-based, sandboxed package manager) build plan for **unframed**
 graphics stack (`optics-app` + `optics-window` + `optics-ui` + `optics-gfx`).
 
 - Source repository: <https://github.com/ming2k/unframed>
-- Upstream release: `v0.0.3` (tag `38db13f…`)
+- Upstream release: `v0.0.4` (tag `0cb2f7b…`)
 - License: MIT
 
 ---
@@ -14,8 +14,8 @@ graphics stack (`optics-app` + `optics-window` + `optics-ui` + `optics-gfx`).
 
 ### What this plan does
 
-- Fetches the published `unframed v0.0.3` source from GitHub and the pinned
-  `optics v0.0.104` tree matching its `Cargo.toml` / `Cargo.lock`.
+- Fetches the published `unframed v0.0.4` source from GitHub and the pinned
+  `optics v0.0.120` tree matching its `Cargo.toml` / `Cargo.lock`.
 - Forges the Optics C stack in-forge and links it **statically** into the
   shipped binaries.
 - Builds the four binaries with `cargo build --release --locked --bins`:
@@ -42,19 +42,19 @@ graphics stack (`optics-app` + `optics-window` + `optics-ui` + `optics-gfx`).
 
 ## 2. Why unframed pins its own Optics tree
 
-`Cargo.toml` in `v0.0.3` pins Optics via a git dependency with static linkage
+`Cargo.toml` in `v0.0.4` pins Optics via a git dependency with static linkage
 enabled by default:
 
 ```toml
-optics-app = { git = "https://github.com/ming2k/optics", tag = "v0.0.104", features = ["static"] }
+optics-app = { git = "https://github.com/ming2k/optics", tag = "v0.0.120", features = ["static"] }
 ```
 
-`Cargo.lock` records the Optics crates at `0.0.104`; the C libraries must be
+`Cargo.lock` records the Optics crates at `0.0.120`; the C libraries must be
 that same release. Pre-1.0 Optics bakes the **full version into the SONAME**
-(`liboptics_gfx.so.0.0.104`), so mixing the system `optics` package with these
+(`liboptics_gfx.so.0.0.120`), so mixing the system `optics` package with these
 bindings cannot work.
 
-Because the plan forges the pinned `optics v0.0.104` tree in-forge and passes
+Because the plan forges the pinned `optics v0.0.120` tree in-forge and passes
 `OPTICS_SOURCE_DIR` / `OPTICS_BUILD_DIR` with `OPTICS_STATIC=1`, it links the
 archives statically. The shipped binaries then carry no `liboptics_*` runtime
 dependency at all, which is also why there is no `optics:*` entry in
@@ -65,15 +65,15 @@ dependency at all, which is also why there is no `optics:*` entry in
 ## 3. Version Pinning & Sources
 
 ```toml
-version = "0.0.3"
+version = "0.0.4"
 
 # unframed tag archive
 url    = "https://github.com/ming2k/unframed/archive/refs/tags/v${VERSION}.tar.gz"
-sha256 = "d7fb6a0b9c6e98d5b84bd53ce472d4298e6f279e9f91ab48b4b415599c6ab1a0"
+sha256 = "940e4403405fbda041a3f1a6d0f2c224a0e1291c9718210245f9c164e8fa3c2d"
 
 # the Optics C source matching unframed's Cargo.toml / Cargo.lock
-url    = "https://github.com/ming2k/optics/archive/refs/tags/v0.0.104.tar.gz"
-sha256 = "ed9f81797984c7680795f9ac4e43ebf70f793304d7cebe37ac0bbd4926814283"
+url    = "https://github.com/ming2k/optics/archive/refs/tags/v0.0.120.tar.gz"
+sha256 = "5e1d4ca4dba5a33aea426d190bc71de1c2af13f4c0b66d9bb80d787602a46a8e"
 ```
 
 Both sources are pinned by digest; there is no `sha256 = "SKIP"` left. The
@@ -131,7 +131,7 @@ Cargo build needs no extra native package.
 ### configure — configure Optics, static only
 
 ```sh
-meson setup "${WORKDIR}/optics-build" "${WORKDIR}/source/optics-0.0.104" \
+meson setup "${WORKDIR}/optics-build" "${WORKDIR}/source/optics-0.0.120" \
     --buildtype=release \
     -Ddefault_library=static -Dexamples=false -Dtests=false
 ```
@@ -143,9 +143,9 @@ pick up shared objects.
 
 ```sh
 meson compile -C "${WORKDIR}/optics-build"
-cd source/unframed-0.0.3
+cd source/unframed-0.0.4
 OPTICS_STATIC=1 \
-OPTICS_SOURCE_DIR="${WORKDIR}/source/optics-0.0.104" \
+OPTICS_SOURCE_DIR="${WORKDIR}/source/optics-0.0.120" \
 OPTICS_BUILD_DIR="${WORKDIR}/optics-build" \
     cargo build --release --locked --bins
 ```
@@ -218,7 +218,7 @@ Optional upstream checks inside the forge source tree (both are headless, so no
 compositor is needed):
 
 ```sh
-cd source/unframed-0.0.3
+cd source/unframed-0.0.4
 cargo clippy --all-targets
 cargo test --all-targets
 ```

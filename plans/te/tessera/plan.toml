@@ -1,5 +1,5 @@
 name = "tessera"
-version = "0.0.129"
+version = "0.0.134"
 release = 1
 description = "Tessera Wayland compositor and desktop shell"
 license = "MIT"
@@ -7,9 +7,9 @@ arch = "x86_64"
 url = "https://github.com/atrium-desktop/tessera"
 
 build_deps = [
-    'rust-bin', 'pkgconf', 'llvm:clang',
+    'rust-bin', 'pkgconf', 'llvm:clang', 'git',
     'meson', 'ninja', 'shader-slang >= 2026.17',
-    # optics-sc validates every generated shader with spirv-val.
+    # Optics and Tessera shader build scripts validate generated SPIR-V with spirv-val.
     'spirv-tools',
     'wayland-protocols', 'vulkan-headers',
     # Required by librsvg-2.0.pc during pkg-config probing.
@@ -21,43 +21,26 @@ link_deps = [
     'libpng', 'libjpeg-turbo', 'libwebp',
     'wayland', 'libxkbcommon', 'libinput', 'seatd',
     'systemd', 'linux-pam', 'vulkan-loader', 'pipewire',
-    # tessera-cast-capture: zero-copy PipeWire DMA-BUF/SHM -> VA-API capture helper.
-    'libdrm', 'libva', 'ffmpeg',
     'gcc:gcc-libs', 'glibc',
 ]
 
 [[sources]]
 type = "http"
 url = "https://github.com/atrium-desktop/tessera/archive/refs/tags/v${VERSION}.tar.gz"
-sha256 = "1275c5258b222f769ccd95de56d8c740e3bd37cde0c8a22c9d3a1ee0510fd9a1"
+sha256 = "5cbbab28e0e99f82b53314cc2683ad8913edb08f6ddd86d4ebe334d0f9c4508f"
 extract_to = "source"
-
-# Build pinned Optics statically in-forge to avoid pre-1.0 SONAME runtime coupling.
-[[sources]]
-type = "http"
-url = "https://github.com/ming2k/optics/archive/refs/tags/v0.0.115.tar.gz"
-sha256 = "7565b8a2e24ee26a2105af4f66bf89db78858527816726c058f6f4edb9a4059e"
-extract_to = "source"
-
-[pipeline.configure]
-script = '''
-meson setup "${WORKDIR}/optics-build" "${WORKDIR}/source/optics-0.0.115" \
-    --buildtype=release \
-    -Ddefault_library=static \
-    -Dexamples=false \
-    -Dtests=false
-'''
 
 [pipeline.compile]
 isolation = "relaxed"
 env = { CARGO_HOME = '${WORKDIR}/.cargo', CARGO_TARGET_DIR = '${WORKDIR}/target', CARGO_NET_GIT_FETCH_WITH_CLI = 'true' }
 script = '''
-meson compile -C "${WORKDIR}/optics-build"
-
 cd source/tessera-${VERSION}
+# Build the default workspace components (`core` + `agent`, matching
+# `xtask install` defaults; optional Miracast crates are excluded per ADR-0338).
+# Optics is fetched from the git tag pinned in Cargo.toml / Cargo.lock and
+# auto-built statically into ${WORKDIR}/optics-cache by optics-build.
 OPTICS_STATIC=1 \
-OPTICS_SOURCE_DIR="${WORKDIR}/source/optics-0.0.115" \
-OPTICS_BUILD_DIR="${WORKDIR}/optics-build" \
+OPTICS_CACHE_DIR="${WORKDIR}/optics-cache" \
     cargo build --locked --release \
         -p tessera \
         -p tessera-idle \
@@ -65,9 +48,9 @@ OPTICS_BUILD_DIR="${WORKDIR}/optics-build" \
         -p tessera-settings \
         -p tessera-shell-client \
         -p tessera-mcp \
+        -p tessera-nora \
         -p tessera-network-system \
-        -p tessera-cast \
-        -p tessera-cast-capture \
+        -p tessera-bluetooth-system \
         -p xtask
 '''
 
@@ -87,7 +70,6 @@ runtime_deps = [
     'libpng', 'libjpeg-turbo', 'libwebp',
     'brightnessctl', 'dbus',
     'seatd', 'libinput', 'systemd', 'linux-pam', 'libcap', 'pipewire',
-    'libdrm', 'libva', 'ffmpeg',
     'wayland', 'libxkbcommon', 'vulkan-loader',
     'gcc:gcc-libs', 'glibc',
     'bash', 'procps-ng',

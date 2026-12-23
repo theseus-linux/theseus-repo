@@ -1,61 +1,68 @@
 name = "wavora"
-version = "0.0.9"
+version = "0.0.13"
 release = 1
 description = "A local, visually immersive music player built with the Optics graphics stack"
 license = "MIT"
 arch = "x86_64"
 url = "https://github.com/ming2k/wavora"
 
-# Optics is a separate multi-output plan. Depend on the concrete outputs it
-# ships, NOT the deprecated `optics` meta-part (see the optics plan's own
-# note). The native .so/.pc/headers from these parts are what the wavora -sys
-# build scripts link via pkg-config at build time, and what the player
-# dlopen/loaders at runtime.
+# The Optics C stack is forged in-forge and linked statically (features = ["static"]),
+# so shipped binaries carry no runtime dependency on pre-1.0 Optics SONAMEs.
+# Meson + Ninja + Clang >= 19 (C23 #embed) + slangc + spirv-val build Optics;
+# libclang drives bindgen; git fetches Cargo's Optics git dependency; binutils
+# provides readelf for the static-link gate in staging.
 build_deps = [
-    'rust-bin',
-    'pkgconf',
-    'vulkan-headers',
-    'wayland', 'wayland-protocols',
-    'libxkbcommon',
-    # Optics C libraries (iris pulls lens pulls flux; glyph is a sibling
-    # the -sys bindings still discover through pkg-config).
-    'optics:flux', 'optics:glyph', 'optics:lens', 'optics:iris',
-    # GStreamer audio output backend. wavora decodes with pure-Rust symphonia,
-    # so it needs the core + gst-plugins-base (libgstapp) for the appsrc
-    # pipeline, not codec-element plugins.
-    'gstreamer', 'gst-plugins-base',
+    'rust-bin', 'pkgconf', 'llvm:clang', 'git', 'binutils',
+    'meson', 'ninja', 'shader-slang >= 2026.17', 'spirv-tools',
+    'wayland-protocols', 'vulkan-headers',
 ]
 link_deps = [
-    'optics:flux', 'optics:glyph', 'optics:lens', 'optics:iris',
-    'vulkan-loader', 'wayland', 'libxkbcommon',
+    'fontconfig', 'harfbuzz', 'freetype', 'fribidi',
+    'wayland', 'libxkbcommon', 'systemd', 'vulkan-loader',
+    # GStreamer audio output backend (core + gst-plugins-base/libgstapp).
     'gstreamer', 'gst-plugins-base',
-    'glibc',
+    'gcc:gcc-libs', 'glibc',
 ]
 
-# Single source: wavora. The workspace Cargo.toml resolves the Optics Rust
-# bindings from the locked commit 8fa0a0c5 (Optics v0.0.3) and links the C libraries via
-# pkg-config against the installed optics parts above — so the build needs no
-# sibling ../optics source checkout and no *_BUILD_DIR override. The -sys
-# build scripts fall straight through to system pkg-config.
 [[sources]]
-type = "git"
-url = "https://github.com/ming2k/wavora.git"
-ref = "refs/tags/v${VERSION}"
+type = "http"
+url = "https://github.com/ming2k/wavora/archive/refs/tags/v${VERSION}.tar.gz"
+sha256 = "5872305f8af4e0802b5bce0da17e6d387dda02efb798c083ffffd5f47435d04d"
 extract_to = "source"
+
+# wavora v0.0.13 pins Optics v0.0.120 with `features = ["static"]`.
+# Build the matching static Optics archives in-forge.
+[[sources]]
+type = "http"
+url = "https://github.com/ming2k/optics/archive/refs/tags/v0.0.120.tar.gz"
+sha256 = "5e1d4ca4dba5a33aea426d190bc71de1c2af13f4c0b66d9bb80d787602a46a8e"
+extract_to = "source"
+
+[pipeline.configure]
+script = '''
+meson setup "${WORKDIR}/optics-build" "${WORKDIR}/source/optics-0.0.120" \
+    --buildtype=release \
+    -Ddefault_library=static \
+    -Dexamples=false \
+    -Dtests=false
+'''
 
 [pipeline.compile]
 isolation = "relaxed"
-env = { CARGO_HOME = '${WORKDIR}/.cargo', CARGO_TARGET_DIR = '${WORKDIR}/target' }
+env = { CARGO_HOME = '${WORKDIR}/.cargo', CARGO_TARGET_DIR = '${WORKDIR}/target', CARGO_NET_GIT_FETCH_WITH_CLI = 'true' }
 script = '''
-cd source
-# --locked: Cargo.lock pins the Optics Rust bindings to commit 8fa0a0c5
-# (Optics v0.0.3, matching the installed optics parts) and is committed, so
-# the git deps resolve unchanged. No sibling ../optics path-deps remain.
-cargo build --locked --release'''
+meson compile -C "${WORKDIR}/optics-build"
+
+cd source/wavora-${VERSION}
+OPTICS_STATIC=1 \
+OPTICS_SOURCE_DIR="${WORKDIR}/source/optics-0.0.120" \
+OPTICS_BUILD_DIR="${WORKDIR}/optics-build" \
+    cargo build --locked --release
+'''
 
 [pipeline.staging]
 script = '''
-src="${WORKDIR}/source"
+src="${WORKDIR}/source/wavora-${VERSION}"
 bin="${WORKDIR}/target/release"
 out="${STAGING_DIR}/usr"
 pkg="${src}/packaging"
@@ -68,14 +75,24 @@ install -Dm644 "$pkg/io.github.ming2k.Wavora.svg" \
 install -Dm644 "$pkg/io.github.ming2k.Wavora.metainfo.xml" \
     "$out/share/metainfo/io.github.ming2k.Wavora.metainfo.xml"
 install -Dm644 "$src/LICENSE" "$out/share/licenses/wavora/LICENSE"
-install -Dm644 "$src/README.md" "$out/share/doc/wavora/README.md"'''
+install -Dm644 "$src/assets/fonts/cormorant-garamond/OFL.txt" \
+    "$out/share/licenses/wavora/cormorant-garamond/OFL.txt"
+install -Dm644 "$src/README.md" "$out/share/doc/wavora/README.md"
+
+# Confirm the release binary embeds the Optics archives: no liboptics_*.so
+# NEEDED entry and no build-tree RPATH/RUNPATH.
+if readelf -d -- "$out/bin/wavora" | grep -Eq 'Shared library: \[liboptics_|\((RPATH|RUNPATH)\)'; then
+    echo "error: $out/bin/wavora unexpectedly links Optics dynamically or carries a build-tree rpath" >&2
+    exit 1
+fi
+'''
 
 [[output]]
 runtime_deps = [
-    'optics:flux', 'optics:glyph', 'optics:lens', 'optics:iris',
-    'vulkan-loader', 'wayland', 'libxkbcommon',
-    'gstreamer', 'gst-plugins-base',
-    'glibc',
+    'fontconfig', 'harfbuzz', 'freetype', 'fribidi',
+    'wayland', 'libxkbcommon', 'systemd', 'vulkan-loader',
+    'gstreamer', 'gst-plugins-base', 'gst-plugins-good', 'pipewire',
+    'gcc:gcc-libs', 'glibc',
 ]
 
 [output.hooks]
