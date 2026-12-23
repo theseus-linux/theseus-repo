@@ -1,4 +1,4 @@
 # Plan repository descriptor (ADR-0066).
 # Plans live at plans/<first two chars of name>/<name>/plan.toml.
-name = "local"
+name = "official"
 layout = "sharded-v1"
