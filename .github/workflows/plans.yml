@@ -1,0 +1,17 @@
+name: Plan graph
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ming2k/wright
+          ref: 836395617b3a2df5ba48833697d56383f5dcca8d
+          path: .engine
+      - run: sudo apt-get update && sudo apt-get install -y mold cmake libsqlite3-dev liblzma-dev libbz2-dev libzstd-dev
+      - run: cd .engine && cargo build --locked --bin wright
+      - run: WRIGHT="$PWD/.engine/target/debug/wright" tools/check
