@@ -1,5 +1,5 @@
 name = "wright"
-version = "5.9.1"
+version = "5.10.3"
 release = 1
 description = "Declarative, extensible, sandboxed Linux package manager"
 license = "MIT"
@@ -14,7 +14,7 @@ link_deps = ['gcc:gcc-libs', 'glibc']
 
 [[sources]]
 type = "http"
-sha256 = "f10da25793237737ffb28fade6ea6fa21f2cc7a21559874518699b459c87890c"
+sha256 = "fea74c95a5fe32c9dd8affb5309a4bbc92ab259a0a4f0a1b5504191776b8493e"
 url = "https://github.com/ming2k/wright/archive/refs/tags/v${VERSION}.tar.gz"
 extract_to = "source"
 
@@ -35,8 +35,13 @@ script = '''
 cd source/wright-${VERSION}
 install -Dm755 target/release/wright ${STAGING_DIR}/usr/bin/wright
 
-# Skeleton plan for new packages
+# Skeleton plan and example configuration
 install -Dm644 ${WORKDIR}/skel-plan.toml ${STAGING_DIR}/usr/share/wright/skel/plan.toml
+install -Dm644 config.toml.example ${STAGING_DIR}/usr/share/wright/config.toml.example
+
+# Configuration drop-in directories (ADR-0073)
+install -dm755 ${STAGING_DIR}/etc/wright/conf.d
+install -dm755 ${STAGING_DIR}/etc/wright/repos.d
 
 # Plan repository root — created here so permissions are managed by the
 # package. 5.9.0 defaults `general.plans_dir` to this path (ADR-0066); the
@@ -83,5 +88,11 @@ chmod -R o-w /var/lib/wright/repo/
 if [ -d /var/lib/wright/plans ]; then
     echo "note: wright 5.9.0 reads plans from /var/lib/wright/repo"
     echo "      move /var/lib/wright/plans there, or set general.plans_dir"
+fi
+
+# 5.10.2 replaced /etc/wright/wright.toml with /etc/wright/config.toml (ADR-0073).
+if [ -f /etc/wright/wright.toml ] && [ ! -f /etc/wright/config.toml ]; then
+    echo "note: wright 5.10.2+ reads /etc/wright/config.toml (no fallback to wright.toml)"
+    echo "      rename /etc/wright/wright.toml to /etc/wright/config.toml"
 fi
 '''

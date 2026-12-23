@@ -1,5 +1,27 @@
 # Plan Repository Guidelines
 
+## Verification & CI
+
+This repository stays pure (plans, folios, and repo metadata only — no bundled QA scripts). All validation is performed by the official `wright` CLI (pinned to a SHA256-verified release from [`theseus-linux/wright`](https://github.com/theseus-linux/wright/releases)) in [`.github/workflows/plans.yml`](.github/workflows/plans.yml):
+
+| Job | Scope | Trigger | What it catches |
+|---|---|---|---|
+| **Plan graph & lint** (`wright lint`) | All plans & folios | Push to `main`, PR, manual | TOML schema, `sharded-v1` placement, tier boundaries, broken `plan:output` refs, name collisions, dependency cycles |
+| **Source fetch & verify** (`wright build --fetch`) | PR-changed plans (incremental, capped at 30) | PR, manual `workflow_dispatch` | Dead upstream URLs, bad SHA256 checksums, corrupt archives |
+
+Run the same checks locally with `wright` directly:
+
+```bash
+wright lint
+wright build --fetch zlib curl
+```
+
+### Why CI Does Not Compile Plans on `ubuntu-latest`
+
+Theseus is a self-hosted Linux distribution whose toolchain, libc, and shared-library versions differ from Ubuntu runners. Compiling plans against Ubuntu's host sysroot produces both false positives and false negatives, and rebuilding dependency trees from scratch across 600+ plans is not viable on ephemeral runners.
+
+Actual package builds (and automated ELF `SONAME` / empty-output checks) belong in a dedicated Theseus build environment—either a published Theseus OCI sysroot image or a self-hosted Theseus builder—performing incremental builds on changed plans against prebuilt part caches.
+
 ## Incident Report: OpenSSL 4.0.0 Upgrade (2026-05-07)
 
 ### What Happened

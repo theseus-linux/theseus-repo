@@ -1,17 +1,160 @@
-name: Plan graph
-on: [push, pull_request]
+name: Plan Verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      plans:
+        description: "Space-separated plan names to fetch & verify (leave empty for lint only)"
+        required: false
+        default: ""
+        type: string
+
+concurrency:
+  group: plans-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
+
+env:
+  WRIGHT_VERSION: v5.10.3
+  WRIGHT_TARGET: x86_64-unknown-linux-gnu
+  WRIGHT_SHA256: 424e70ee5028862fd0b038bf939424978447dec462d864fb177d170ec155fc27
+  MAX_FETCH_PLANS: 30
+
 jobs:
   lint:
-    runs-on: ubuntu-latest
+    name: Plan graph & lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
-          repository: ming2k/wright
-          ref: 836395617b3a2df5ba48833697d56383f5dcca8d
-          path: .engine
-      - run: sudo apt-get update && sudo apt-get install -y mold cmake libsqlite3-dev liblzma-dev libbz2-dev libzstd-dev
-      - run: cd .engine && cargo build --locked --bin wright
-      - run: WRIGHT="$PWD/.engine/target/debug/wright" tools/check
+          persist-credentials: false
+
+      - name: Install pinned Wright CLI
+        run: |
+          set -euo pipefail
+          archive="wright-${WRIGHT_VERSION}-${WRIGHT_TARGET}.tar.gz"
+          url="https://github.com/theseus-linux/wright/releases/download/${WRIGHT_VERSION}/${archive}"
+          tmp="$(mktemp -d)"
+          curl -fsSL -o "${tmp}/${archive}" "${url}"
+          echo "${WRIGHT_SHA256}  ${tmp}/${archive}" | sha256sum -c -
+          tar -xzf "${tmp}/${archive}" -C "${tmp}"
+          install -Dm755 "${tmp}/wright-${WRIGHT_VERSION}-${WRIGHT_TARGET}/bin/wright" "${RUNNER_TEMP}/bin/wright"
+          echo "${RUNNER_TEMP}/bin" >> "$GITHUB_PATH"
+          rm -rf "${tmp}"
+
+      - name: Lint repository and dependency graph
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          cat >"${tmp}/config.toml" <<EOF
+          [general]
+          plans_dir = "$PWD"
+          logs_dir = "${tmp}/logs"
+          db_path = "${tmp}/wright.db"
+          source_dir = "${tmp}/sources"
+          parts_dir = "${tmp}/parts"
+          store_dir = "${tmp}/store"
+          ledger_dir = "${tmp}/ledger"
+
+          [build]
+          forge_dir = "${tmp}/forge"
+          EOF
+          wright --version
+          wright --config "${tmp}/config.toml" lint
+
+  fetch:
+    name: Source fetch & verify
+    needs: lint
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.plans != '')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install pinned Wright CLI
+        run: |
+          set -euo pipefail
+          archive="wright-${WRIGHT_VERSION}-${WRIGHT_TARGET}.tar.gz"
+          url="https://github.com/theseus-linux/wright/releases/download/${WRIGHT_VERSION}/${archive}"
+          tmp="$(mktemp -d)"
+          curl -fsSL -o "${tmp}/${archive}" "${url}"
+          echo "${WRIGHT_SHA256}  ${tmp}/${archive}" | sha256sum -c -
+          tar -xzf "${tmp}/${archive}" -C "${tmp}"
+          install -Dm755 "${tmp}/wright-${WRIGHT_VERSION}-${WRIGHT_TARGET}/bin/wright" "${RUNNER_TEMP}/bin/wright"
+          echo "${RUNNER_TEMP}/bin" >> "$GITHUB_PATH"
+          rm -rf "${tmp}"
+
+      - name: Fetch, verify checksums, and extract changed plans
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          INPUT_PLANS: ${{ inputs.plans }}
+        run: |
+          set -euo pipefail
+          targets=()
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            while IFS= read -r rel_dir; do
+              [[ -f "$PWD/plans/$rel_dir/plan.toml" ]] && targets+=("$(basename "$rel_dir")")
+            done < <(
+              git diff --name-only --diff-filter=ACMR "${BASE_SHA}...HEAD" -- plans/ \
+                | awk -F/ 'NF >= 4 && $1 == "plans" { print $2 "/" $3 }' \
+                | sort -u
+            )
+          else
+            read -r -a targets <<< "$INPUT_PLANS"
+          fi
+
+          if [[ ${#targets[@]} -eq 0 ]]; then
+            echo "fetch       no plans to verify"
+            printf '### Source Fetch & Verify\n\nNo changed plans to verify.\n' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if [[ "$EVENT_NAME" == "pull_request" && ${#targets[@]} -gt "$MAX_FETCH_PLANS" ]]; then
+            msg="skipping source fetch: ${#targets[@]} plans changed (exceeds MAX_FETCH_PLANS=${MAX_FETCH_PLANS}); run workflow_dispatch for targeted plans"
+            echo "::warning::$msg"
+            printf '### Source Fetch & Verify\n\n> [!WARNING]\n> %s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends lzip
+
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          cat >"${tmp}/config.toml" <<EOF
+          [general]
+          plans_dir = "$PWD"
+          logs_dir = "${tmp}/logs"
+          db_path = "${tmp}/wright.db"
+          source_dir = "${tmp}/sources"
+          parts_dir = "${tmp}/parts"
+          store_dir = "${tmp}/store"
+          ledger_dir = "${tmp}/ledger"
+
+          [build]
+          forge_dir = "${tmp}/forge"
+          EOF
+
+          echo "fetch       verifying ${#targets[@]} plan(s): ${targets[*]}"
+          wright --config "${tmp}/config.toml" build --fetch "${targets[@]}"
+
+          {
+            echo "### Source Fetch & Verify"
+            echo ""
+            echo "Verified **${#targets[@]}** plan(s):"
+            echo ""
+            for p in "${targets[@]}"; do
+              echo "- \`${p}\`"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"

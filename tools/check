@@ -1,7 +1,0 @@
-#!/usr/bin/env bash
-set -euo pipefail
-cd "$(dirname "$0")/.."
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-printf '[general]\nplans_dir = "%s"\nlogs_dir = "%s/logs"\ndb_path = "%s/wright.db"\n' "$PWD" "$tmp" "$tmp" >"$tmp/config.toml"
-"${WRIGHT:-wright}" --config "$tmp/config.toml" lint

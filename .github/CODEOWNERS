@@ -1,0 +1,14 @@
+# Require maintainer review on CI, repo metadata, base folios,
+# and ABI-critical core packages (see README.md Core Library Upgrade Policy).
+
+/.github/                  @ming2k
+/repo.toml                 @ming2k
+/folios/base.toml          @ming2k
+/folios/maintenance.toml   @ming2k
+
+/plans/gl/glibc/           @ming2k
+/plans/op/openssl/         @ming2k
+/plans/gc/gcc/             @ming2k
+/plans/li/libxcrypt/       @ming2k
+/plans/sy/systemd/         @ming2k
+/plans/wr/wright/          @ming2k
